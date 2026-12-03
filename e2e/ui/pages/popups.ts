@@ -14,10 +14,11 @@ export async function dismissPopups(page: Page): Promise<void> {
     await page.addLocatorHandler(
         dismiss,
         // An open modal makes the page behind it inert, so a pointer click cannot land. Send the click
-        // event to the button; its own handler closes the reminder. A short timeout keeps a reminder that
-        // closes on its own from blocking the test. A second reminder can show after the first one closes,
-        // so do not wait for the locator to hide.
-        (button) => button.dispatchEvent('click', undefined, { timeout: 2_000 }).catch(() => undefined),
+        // event to the button; its own handler closes the reminder. The event does not bubble, because an
+        // open picker closes on a click outside it. A short timeout keeps a reminder that closes on its own
+        // from blocking the test. A second reminder can show after the first one closes, so do not wait for
+        // the locator to hide.
+        (button) => button.dispatchEvent('click', { bubbles: false }, { timeout: 2_000 }).catch(() => undefined),
         { noWaitAfter: true },
     );
 }
