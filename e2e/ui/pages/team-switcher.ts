@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { openDashboard } from './dashboard.js';
 import { modal } from './modal.js';
 
 // The switcher button is named by the current team; its title stays the same.
@@ -6,7 +7,7 @@ const switcher = (page: Page) => page.getByTitle('Switch team').filter({ visible
 
 /** Whether the user belongs to this team. GET /api/v1/teams lists only the team of the token. */
 export async function hasTeam(page: Page, name: string): Promise<boolean> {
-    await page.goto('/');
+    await openDashboard(page);
     await switcher(page).click();
     await expect(page.getByRole('button', { name: 'New team' }).filter({ visible: true })).toBeVisible();
     const found = await page.getByRole('button', { name: new RegExp(`${name}$`) }).filter({ visible: true }).count();
@@ -15,7 +16,7 @@ export async function hasTeam(page: Page, name: string): Promise<boolean> {
 }
 
 export async function createTeam(page: Page, name: string): Promise<void> {
-    await page.goto('/');
+    await openDashboard(page);
     await switcher(page).click();
     await page.getByRole('button', { name: 'New team' }).filter({ visible: true }).click();
     const form = modal(page, /^New team$/i);
@@ -27,7 +28,7 @@ export async function createTeam(page: Page, name: string): Promise<void> {
 
 /** Makes this team the current team of the session. New tokens belong to the current team. */
 export async function switchTeam(page: Page, name: string): Promise<void> {
-    await page.goto('/');
+    await openDashboard(page);
     if ((await switcher(page).innerText()).trim().endsWith(name)) {
         return;
     }
