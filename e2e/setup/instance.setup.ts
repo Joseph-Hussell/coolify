@@ -1,4 +1,5 @@
-import { expect, test as setup, type APIRequestContext } from '@playwright/test';
+import type { APIRequestContext } from '@playwright/test';
+import { expect, test as setup } from '../fixtures.js';
 import { authFile, env, NAME_PREFIX } from '../lib/env.js';
 import { ABILITIES, clearState, newRunId, runName, writeState, type Ability, type SuiteState } from '../lib/state.js';
 import { sweepProjects } from '../lib/sweep.js';

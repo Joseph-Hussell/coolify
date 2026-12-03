@@ -2,6 +2,7 @@ import { test as base, expect, type APIRequestContext } from '@playwright/test';
 import { env } from './lib/env.js';
 import fs from 'node:fs';
 import { OpenApiValidator, type KnownMismatch } from './lib/openapi.js';
+import { dismissPopups } from './ui/pages/popups.js';
 import { readState, runName, type Ability, type SuiteState } from './lib/state.js';
 
 export type ApiResponse<T = unknown> = { status: number; body: T; headers: Record<string, string> };
@@ -70,6 +71,11 @@ export const test = base.extend<{ api: Api; name: (label: string) => string }, {
         },
         { scope: 'worker' },
     ],
+
+    page: async ({ page }, use) => {
+        await dismissPopups(page);
+        await use(page);
+    },
 
     /** A resource name with the run prefix. The setup sweep deletes such leftovers of earlier runs. */
     name: async ({ suite }, use) => use((label: string) => runName(suite, label)),
