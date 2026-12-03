@@ -7,8 +7,10 @@ import type { Page } from '@playwright/test';
 export async function dismissPopups(page: Page): Promise<void> {
     await page.addLocatorHandler(
         page.getByRole('button', { name: /^Dismiss .*(reminder|warning)$/ }).first(),
+        // An open modal makes the page behind it inert, and reminders can overlap, so a pointer click can
+        // never land. Send the click event to the button; its own handler closes the reminder.
         // A second reminder can show after the first one closes, so do not wait for the locator to hide.
-        (button) => button.click(),
+        (button) => button.dispatchEvent('click'),
         { noWaitAfter: true },
     );
 }
