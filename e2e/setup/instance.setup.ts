@@ -1,9 +1,9 @@
 import { expect, test as setup, type APIRequestContext } from '@playwright/test';
 import { authFile, env, NAME_PREFIX } from '../lib/env.js';
-import { ABILITIES, newRunId, runName, writeState, type Ability, type SuiteState } from '../lib/state.js';
+import { ABILITIES, clearState, newRunId, runName, writeState, type Ability, type SuiteState } from '../lib/state.js';
 import { sweepProjects } from '../lib/sweep.js';
 import { enableApiAccess } from '../ui/pages/advanced-settings.js';
-import { createApiToken } from '../ui/pages/api-tokens.js';
+import { createApiToken, offeredPermissions } from '../ui/pages/api-tokens.js';
 import { login } from '../ui/pages/login.js';
 import { createTeam, hasTeam, switchTeam } from '../ui/pages/team-switcher.js';
 
@@ -24,6 +24,7 @@ async function apiGet<T>(request: APIRequestContext, token: string, path: string
 
 setup('prepare the instance through the UI and the API', async ({ page, request }) => {
     setup.setTimeout(5 * 60_000);
+    clearState();
     const runId = newRunId();
 
     await setup.step('wait for the instance', async () => {
@@ -59,8 +60,9 @@ setup('prepare the instance through the UI and the API', async ({ page, request 
         return { uuid: ((await response.json()) as { uuid: string }).uuid, name: scopedProjectName };
     });
 
-    const ability = {} as Record<Ability, string>;
-    for (const name of ABILITIES) {
+    const offered = await setup.step('read the offered permissions', () => offeredPermissions(page));
+    const ability: Partial<Record<Ability, string>> = {};
+    for (const name of ABILITIES.filter((candidate) => offered.includes(candidate))) {
         ability[name] = await setup.step(`create the ${name} token`, () =>
             createApiToken(page, { description: runName({ runId }, name.replace(':', '-')), permissions: [name] }));
     }

@@ -40,6 +40,22 @@ const summary = (permissions: Set<TokenPermission>) =>
         .map((permission) => permission.split(':').map((word) => word[0].toUpperCase() + word.slice(1)).join(' '))
         .join(', ')}`;
 
+/** The permissions that the New token form offers. Older versions have no Terminal permission. */
+export async function offeredPermissions(page: Page): Promise<TokenPermission[]> {
+    await page.goto('/security/api-tokens');
+    await page.getByRole('button', { name: 'New token' }).click();
+    const trigger = modal(page, 'New API token').getByRole('button', { name: /^Selected permissions:/ });
+    await trigger.click();
+    await expect(checkbox(page, 'read')).toBeVisible();
+    const offered: TokenPermission[] = [];
+    for (const permission of Object.keys(LABELS) as TokenPermission[]) {
+        if (await checkbox(page, permission).count()) {
+            offered.push(permission);
+        }
+    }
+    return offered;
+}
+
 /** Security > API tokens. Creates a token for the current team and returns its one-time value. */
 export async function createApiToken(page: Page, token: NewToken): Promise<string> {
     await page.goto('/security/api-tokens');
@@ -72,7 +88,8 @@ export async function createApiToken(page: Page, token: NewToken): Promise<strin
     await trigger.click();
 
     if (token.scope) {
-        await choose(form, 'Resources', 'Selected projects, environments, resources, or servers');
+        // The option names the scope kinds, and newer versions add servers.
+        await choose(form, 'Resources', /^Selected projects/);
         const selected = form.getByRole('button', { name: 'Selected', exact: true });
         await selected.click();
         await page.getByRole('option', { name: token.scope, exact: true }).click();

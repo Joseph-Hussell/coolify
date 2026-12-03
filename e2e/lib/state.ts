@@ -9,7 +9,8 @@ export type SuiteState = {
     runId: string;
     tokens: {
         root: string;
-        ability: Record<Ability, string>;
+        /** One token for each ability that the instance offers. */
+        ability: Partial<Record<Ability, string>>;
         /** A read token that can use only `scopedProject`. */
         projectScoped: string;
         /** A root token of the second team. */
@@ -20,6 +21,11 @@ export type SuiteState = {
 };
 
 const stateFile = authFile('state.json');
+
+/** Removes the state of an earlier run, so a failed setup leaves no stale tokens for the tests. */
+export function clearState(): void {
+    fs.rmSync(stateFile, { force: true });
+}
 
 export function writeState(state: SuiteState): void {
     fs.mkdirSync(env.authDir, { recursive: true });

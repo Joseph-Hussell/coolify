@@ -1,6 +1,7 @@
 import { test as base, expect, type APIRequestContext } from '@playwright/test';
 import { env } from './lib/env.js';
-import { OpenApiValidator } from './lib/openapi.js';
+import fs from 'node:fs';
+import { OpenApiValidator, type KnownMismatch } from './lib/openapi.js';
 import { readState, runName, type Ability, type SuiteState } from './lib/state.js';
 
 export type ApiResponse<T = unknown> = { status: number; body: T; headers: Record<string, string> };
@@ -62,7 +63,13 @@ type Api = {
 export const test = base.extend<{ api: Api; name: (label: string) => string }, { suite: SuiteState; validator: OpenApiValidator }>({
     suite: [async ({}, use) => use(readState()), { scope: 'worker' }],
 
-    validator: [async ({}, use) => use(new OpenApiValidator(env.openApiPath)), { scope: 'worker' }],
+    validator: [
+        async ({}, use) => {
+            const known = JSON.parse(fs.readFileSync(env.knownMismatchesPath, 'utf8')) as KnownMismatch[];
+            await use(new OpenApiValidator(env.openApiPath, known));
+        },
+        { scope: 'worker' },
+    ],
 
     /** A resource name with the run prefix. The setup sweep deletes such leftovers of earlier runs. */
     name: async ({ suite }, use) => use((label: string) => runName(suite, label)),
@@ -89,7 +96,11 @@ export const test = base.extend<{ api: Api; name: (label: string) => string }, {
         await use({
             as,
             root: () => as(suite.tokens.root),
-            withAbility: (ability) => as(suite.tokens.ability[ability]),
+            withAbility: (ability) => {
+                const token = suite.tokens.ability[ability];
+                testInfo.skip(!token, `the instance does not offer the ${ability} permission`);
+                return as(token!);
+            },
         });
 
         await Promise.all(contexts.map((context) => context.dispose()));

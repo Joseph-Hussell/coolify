@@ -1,0 +1,7 @@
+[
+    {
+        "operation": "GET /servers",
+        "instancePath": "^/\\d+/settings/logdrain_",
+        "reason": "openapi.yaml on main documents the log drain settings as string, but an unset setting is null (next marks them nullable). Remove when T6 fixes the spec."
+    }
+]

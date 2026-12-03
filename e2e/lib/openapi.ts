@@ -19,6 +19,9 @@ export type ResponseCheck =
 
 type JsonObject = Record<string, unknown>;
 
+/** A body mismatch that is a known spec bug. It is reported as a gap until the spec is fixed. */
+export type KnownMismatch = { operation: string; instancePath: string; reason: string };
+
 type Route = {
     template: string;
     pattern: RegExp;
@@ -65,7 +68,10 @@ export class OpenApiValidator {
     private readonly routes: Route[];
     private readonly compiled = new Map<string, ValidateFunction>();
 
-    constructor(specPath: string) {
+    constructor(
+        specPath: string,
+        private readonly knownMismatches: KnownMismatch[] = [],
+    ) {
         this.spec = YAML.parse(fs.readFileSync(specPath, 'utf8')) as JsonObject;
         normalizeNullable(this.spec);
 
@@ -114,8 +120,14 @@ export class OpenApiValidator {
         if (validate(body)) {
             return { kind: 'valid' };
         }
-        const errors = (validate.errors ?? []).map((error) => `  ${error.instancePath || '/'} ${error.message}`).slice(0, 20);
-        return { kind: 'invalid', message: `${method} ${route.template} ${status} does not match the schema:\n${errors.join('\n')}` };
+        const operationName = `${method.toUpperCase()} ${route.template}`;
+        const known = this.knownMismatches.filter((entry) => entry.operation === operationName);
+        const unknown = (validate.errors ?? []).filter((error) => !known.some((entry) => new RegExp(entry.instancePath).test(error.instancePath)));
+        if (unknown.length === 0) {
+            return { kind: 'gap', message: `${operationName} ${status}: known mismatch: ${known.map((entry) => entry.reason).join('; ')}` };
+        }
+        const errors = unknown.map((error) => `  ${error.instancePath || '/'} ${error.message}`).slice(0, 20);
+        return { kind: 'invalid', message: `${operationName} ${status} does not match the schema:\n${errors.join('\n')}` };
     }
 
     /** A JSON pointer to the JSON schema of the response, or null when the response has no JSON body. */

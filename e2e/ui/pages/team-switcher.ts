@@ -18,7 +18,7 @@ export async function createTeam(page: Page, name: string): Promise<void> {
     await page.goto('/');
     await switcher(page).click();
     await page.getByRole('button', { name: 'New team' }).filter({ visible: true }).click();
-    const form = modal(page, 'New Team');
+    const form = modal(page, /^New team$/i);
     // TODO(T5): use getByLabel('Name') when the input labels get a `for`.
     await form.locator('input[name="name"]').fill(name);
     await form.getByRole('button', { name: 'Create team' }).click();

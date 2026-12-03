@@ -19,6 +19,7 @@ export const env = {
     rootTeamName: process.env.ROOT_TEAM_NAME ?? 'Root Team',
     /** The spec that every API response is checked against. Another stack keeps the same file. */
     openApiPath: process.env.OPENAPI_PATH ?? path.join(root, '..', 'openapi.yaml'),
+    knownMismatchesPath: path.join(root, 'openapi-known-mismatches.json'),
     authDir: path.join(root, '.auth'),
 };
 
