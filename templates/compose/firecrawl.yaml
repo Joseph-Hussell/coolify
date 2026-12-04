@@ -1,0 +1,164 @@
+# documentation: https://docs.firecrawl.dev/contributing/self-host
+# slogan: Web scraping, crawling and search API that turns any website into LLM-ready data.
+# category: ai
+# tags: ai,scraping,crawling,search,web,llm,api
+# logo: svgs/firecrawl.svg
+# port: 3002
+
+services:
+  api:
+    image: ghcr.io/firecrawl/firecrawl:2.11.895
+    # Firecrawl's self-hosted API has no authentication of its own. These labels put
+    # HTTP Basic Authentication of the Coolify proxy (Traefik) in front of it.
+    # Replace the placeholder with the output of: htpasswd -nbB <username> '<password>'
+    # For the Caddy proxy use instead: caddy_0.basicauth.<username>="<caddy-bcrypt-hash>"
+    labels:
+      - 'traefik.http.middlewares.firecrawl-auth.basicauth.users=<username>:<bcrypt-hash>'
+      - 'coolify.traefik.middlewares=firecrawl-auth'
+    environment:
+      - SERVICE_URL_FIRECRAWL_3002
+      - HOST=0.0.0.0
+      - PORT=3002
+      - WORKER_PORT=3005
+      - ENV=local
+      - HARNESS_STARTUP_TIMEOUT_MS=${HARNESS_STARTUP_TIMEOUT_MS:-60000}
+      - REDIS_URL=redis://default:${SERVICE_PASSWORD_REDIS}@redis:6379
+      - REDIS_RATE_LIMIT_URL=redis://default:${SERVICE_PASSWORD_REDIS}@redis:6379
+      - PLAYWRIGHT_MICROSERVICE_URL=http://playwright-service:3000/scrape
+      - NUQ_RABBITMQ_URL=amqp://${SERVICE_USER_RABBITMQ}:${SERVICE_PASSWORD_RABBITMQ}@rabbitmq:5672
+      - POSTGRES_HOST=nuq-postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=${SERVICE_USER_POSTGRES}
+      - POSTGRES_PASSWORD=${SERVICE_PASSWORD_POSTGRES}
+      - POSTGRES_DB=postgres
+      # Optional: LLM provider for AI-backed features such as JSON extraction
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-}
+      - MODEL_NAME=${MODEL_NAME:-}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-}
+      # Optional: set a strong value to turn on the admin routes under /admin/ops/
+      - BULL_AUTH_KEY=${BULL_AUTH_KEY:-}
+      # Optional: SearXNG instance used by the /search endpoint
+      - SEARXNG_ENDPOINT=${SEARXNG_ENDPOINT:-}
+      - SEARXNG_ENGINES=${SEARXNG_ENGINES:-}
+      - SEARXNG_CATEGORIES=${SEARXNG_CATEGORIES:-}
+      - PROXY_SERVER=${PROXY_SERVER:-}
+      - PROXY_USERNAME=${PROXY_USERNAME:-}
+      - PROXY_PASSWORD=${PROXY_PASSWORD:-}
+      - SELF_HOSTED_WEBHOOK_URL=${SELF_HOSTED_WEBHOOK_URL:-}
+      - LOGGING_LEVEL=${LOGGING_LEVEL:-}
+    command: node dist/src/harness.js --start-docker
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    depends_on:
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      playwright-service:
+        condition: service_started
+      nuq-postgres-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - "-e"
+        - "fetch('http://127.0.0.1:3002/health/liveness').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  playwright-service:
+    # Upstream publishes this image without version tags
+    image: ghcr.io/firecrawl/playwright-service:latest
+    environment:
+      - PORT=3000
+      - MAX_CONCURRENT_PAGES=${CRAWL_CONCURRENT_REQUESTS:-10}
+      - BLOCK_MEDIA=${BLOCK_MEDIA:-}
+      - ALLOW_LOCAL_WEBHOOKS=${ALLOW_LOCAL_WEBHOOKS:-}
+      - PROXY_SERVER=${PROXY_SERVER:-}
+      - PROXY_USERNAME=${PROXY_USERNAME:-}
+      - PROXY_PASSWORD=${PROXY_PASSWORD:-}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp/.cache:noexec,nosuid,size=1g
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - "-e"
+        - "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 30s
+
+  redis:
+    image: redis:8-alpine
+    command: redis-server --bind 0.0.0.0 --requirepass ${SERVICE_PASSWORD_REDIS}
+    environment:
+      - REDISCLI_AUTH=${SERVICE_PASSWORD_REDIS}
+    volumes:
+      - firecrawl-redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    # A fixed hostname keeps the RabbitMQ node name, and so its data directory, stable across redeploys
+    hostname: rabbitmq
+    environment:
+      - RABBITMQ_DEFAULT_USER=${SERVICE_USER_RABBITMQ}
+      - RABBITMQ_DEFAULT_PASS=${SERVICE_PASSWORD_RABBITMQ}
+    volumes:
+      - firecrawl-rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  nuq-postgres:
+    # Upstream publishes this image without version tags
+    image: ghcr.io/firecrawl/nuq-postgres:latest
+    environment:
+      - POSTGRES_USER=${SERVICE_USER_POSTGRES}
+      - POSTGRES_PASSWORD=${SERVICE_PASSWORD_POSTGRES}
+      # The image's bundled pg_cron configuration targets the default "postgres" database
+      - POSTGRES_DB=postgres
+      - PGDATA=/var/lib/postgresql/data/pgdata
+    volumes:
+      - firecrawl-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # One-shot: re-applies the schema file shipped in the image on every deploy, so a
+  # database kept in the volume also receives schema changes after an image update.
+  nuq-postgres-init:
+    image: ghcr.io/firecrawl/nuq-postgres:latest
+    restart: "no"
+    exclude_from_hc: true
+    environment:
+      - PGHOST=nuq-postgres
+      - PGPORT=5432
+      - PGUSER=${SERVICE_USER_POSTGRES}
+      - PGPASSWORD=${SERVICE_PASSWORD_POSTGRES}
+      - PGDATABASE=postgres
+    command: ["psql", "-f", "/docker-entrypoint-initdb.d/010-nuq.sql"]
+    depends_on:
+      nuq-postgres:
+        condition: service_healthy
